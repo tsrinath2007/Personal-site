@@ -1,7 +1,11 @@
+"use client";
+
 import React from "react";
-import { stackData } from "@/../content/stack";
+import { useSiteContent } from "@/lib/siteContent";
 
 export function StackContent() {
+  const stackData = useSiteContent("stack");
+
   return (
     <div className="win">
       <div className="win-bar">

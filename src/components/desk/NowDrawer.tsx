@@ -1,5 +1,7 @@
+"use client";
+
 import React from "react";
-import { nowData } from "@/../content/now";
+import { useSiteContent } from "@/lib/siteContent";
 import { OpenDrawerFn } from "@/../content/desk";
 
 interface NowDrawerProps {
@@ -7,6 +9,8 @@ interface NowDrawerProps {
 }
 
 export function NowDrawer({ onOpen }: NowDrawerProps) {
+  const nowData = useSiteContent("now");
+
   return (
     <>
       <article className="pass">

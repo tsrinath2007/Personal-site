@@ -4,6 +4,7 @@ import React, { useState, useRef, useEffect, useCallback } from "react";
 import Image from "next/image";
 import { DESK_ITEMS, DeskItemData, DrawerOpenOptions, LaptopFolder } from "@/../content/desk";
 import { BlogPost } from "@/lib/blog";
+import { useSiteContent } from "@/lib/siteContent";
 import { DeskHeader } from "./DeskHeader";
 import { DeskNote } from "./DeskNote";
 import { DeskDrawer } from "./DeskDrawer";
@@ -114,7 +115,19 @@ export function DeskScene({ blogPosts }: DeskSceneProps) {
     );
   };
 
-  const activeItem = selectedId ? DESK_ITEMS[selectedId] || null : null;
+  const nowData = useSiteContent("now");
+
+  let activeItem = selectedId ? DESK_ITEMS[selectedId] || null : null;
+  if (activeItem) {
+    if (activeItem.id === "mug" || activeItem.id === "sticky") {
+      activeItem = { ...activeItem, t: nowData.focus.title || activeItem.t, list: nowData.focus.items };
+    } else if (activeItem.id === "ticket") {
+      activeItem = {
+        ...activeItem,
+        t: `${nowData.origin.code} → ${nowData.destination.code}`
+      };
+    }
+  }
 
   return (
     <>

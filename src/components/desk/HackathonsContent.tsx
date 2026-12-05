@@ -1,7 +1,11 @@
+"use client";
+
 import React from "react";
-import { hackathons } from "@/../content/hackathons";
+import { useSiteContent } from "@/lib/siteContent";
 
 export function HackathonsContent() {
+  const hackathons = useSiteContent("hackathons");
+
   return (
     <div className="win">
       <div className="win-bar">

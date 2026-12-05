@@ -1,5 +1,7 @@
+"use client";
+
 import React from "react";
-import { aboutData } from "@/../content/about";
+import { useSiteContent } from "@/lib/siteContent";
 import { OpenDrawerFn } from "@/../content/desk";
 
 interface AboutDrawerProps {
@@ -7,6 +9,8 @@ interface AboutDrawerProps {
 }
 
 export function AboutDrawer({ onOpen }: AboutDrawerProps) {
+  const aboutData = useSiteContent("about");
+
   return (
     <div className="about">
       <p className="lead">{aboutData.lead}</p>

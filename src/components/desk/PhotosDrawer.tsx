@@ -45,6 +45,7 @@ export function PhotosDrawer() {
                     src={item.src}
                     alt={item.alt}
                     fill
+                    unoptimized={item.src.startsWith("data:")}
                     sizes="(max-width: 600px) 100vw, 200px"
                     style={{ objectFit: "cover" }}
                   />

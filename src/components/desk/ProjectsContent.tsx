@@ -1,7 +1,11 @@
+"use client";
+
 import React from "react";
-import { projects } from "@/../content/projects";
+import { useSiteContent } from "@/lib/siteContent";
 
 export function ProjectsContent() {
+  const projects = useSiteContent("projects");
+
   return (
     <div className="win">
       <div className="win-bar">

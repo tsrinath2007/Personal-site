@@ -60,22 +60,29 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
 
     // 1. Sync to Supabase photos table FIRST
-    try {
-      if (Array.isArray(body)) {
-        for (const item of body) {
-          await supabase.from("photos").upsert({
-            id: String(item.id),
-            src: item.src || null,
-            alt: item.alt || "",
-            caption: item.caption || "",
-            description: item.description || null,
-            location: item.location || null,
-            tilt: item.tilt || "0deg"
-          });
+    if (Array.isArray(body)) {
+      const payload = body.map((item) => ({
+        id: String(item.id),
+        src: item.src || null,
+        alt: item.alt || "",
+        caption: item.caption || "",
+        description: item.description || null,
+        location: item.location || null,
+        tilt: item.tilt || "0deg"
+      }));
+
+      if (payload.length > 0) {
+        const { error: supaError } = await supabase.from("photos").upsert(payload);
+        if (supaError) {
+          return NextResponse.json(
+            {
+              error: `Supabase error: ${supaError.message}. Run the SQL Setup script in your Supabase SQL Editor first.`,
+              needsSetup: supaError.code === "PGRST205"
+            },
+            { status: 500, headers: NO_CACHE_HEADERS }
+          );
         }
       }
-    } catch (supaErr) {
-      console.error("Supabase photos sync error:", supaErr);
     }
 
     // 2. Try saving to local photos.json (wrapped in try/catch to gracefully ignore EROFS in serverless)
