@@ -44,6 +44,31 @@ function parseFrontmatter(fileContent: string) {
   return { frontmatter, content };
 }
 
+async function getDeletedSlugs(): Promise<string[]> {
+  try {
+    const { data, error } = await supabase
+      .from("site_content")
+      .select("data")
+      .eq("key", "deleted_posts")
+      .maybeSingle();
+
+    if (!error && data && Array.isArray(data.data)) {
+      return data.data.map(String);
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
+async function setDeletedSlugs(slugs: string[]) {
+  await supabase.from("site_content").upsert({
+    key: "deleted_posts",
+    data: Array.from(new Set(slugs)),
+    updated_at: new Date().toISOString()
+  });
+}
+
 // GET all posts
 export async function GET(req: NextRequest) {
   if (!isAuthorized(req)) {
@@ -61,38 +86,44 @@ export async function GET(req: NextRequest) {
     content: string;
   }>();
 
-  // 1. Fetch from Supabase posts table
-  try {
-    const { data: supaPosts, error: supaError } = await supabase
-      .from("posts")
-      .select("*")
-      .order("date", { ascending: false });
+  let deletedSet = new Set<string>();
 
-    if (!supaError && supaPosts && supaPosts.length > 0) {
-      for (const p of supaPosts) {
-        postMap.set(p.slug, {
-          slug: p.slug,
-          title: p.title || p.slug,
-          summary: p.summary || "",
-          date: p.date || new Date().toISOString().split("T")[0],
-          draft: Boolean(p.draft),
-          spineColor: p.spine_color || p.spineColor || "var(--tan)",
-          relatedHackathon: p.related_hackathon || p.relatedHackathon || "",
-          content: (p.content || "").trim()
-        });
+  // 1. Fetch Supabase posts + deleted_posts list in parallel
+  try {
+    const [postsRes, deletedList] = await Promise.all([
+      supabase.from("posts").select("*").order("date", { ascending: false }),
+      getDeletedSlugs()
+    ]);
+
+    deletedSet = new Set(deletedList);
+
+    if (!postsRes.error && postsRes.data) {
+      for (const p of postsRes.data) {
+        if (!deletedSet.has(p.slug)) {
+          postMap.set(p.slug, {
+            slug: p.slug,
+            title: p.title || p.slug,
+            summary: p.summary || "",
+            date: p.date || new Date().toISOString().split("T")[0],
+            draft: Boolean(p.draft),
+            spineColor: p.spine_color || p.spineColor || "var(--tan)",
+            relatedHackathon: p.related_hackathon || p.relatedHackathon || "",
+            content: (p.content || "").trim()
+          });
+        }
       }
     }
   } catch {
-    // Supabase unavailable or table empty
+    // Supabase unavailable
   }
 
-  // 2. Read local files (if they exist and aren't already in Supabase)
+  // 2. Read local files (only if not in deleted_posts and not already overridden by Supabase)
   try {
     if (fs.existsSync(BLOG_DIR)) {
       const files = fs.readdirSync(BLOG_DIR).filter((file) => file.endsWith(".md") || file.endsWith(".mdx"));
       for (const file of files) {
         const slug = file.replace(/\.(md|mdx)$/, "");
-        if (!postMap.has(slug)) {
+        if (!deletedSet.has(slug) && !postMap.has(slug)) {
           const fullPath = path.join(BLOG_DIR, file);
           const fileContent = fs.readFileSync(fullPath, "utf-8");
           const { frontmatter, content } = parseFrontmatter(fileContent);
@@ -157,16 +188,20 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: `Supabase error: ${supaError.message}` }, { status: 500, headers: NO_CACHE_HEADERS });
     }
 
-    // If slug changed, delete old record from Supabase
-    if (oldSlug && oldSlug !== cleanSlug) {
-      try {
+    // Update deleted_posts list (remove cleanSlug if recreated, add oldSlug if renamed)
+    try {
+      let deleted = await getDeletedSlugs();
+      deleted = deleted.filter((s) => s !== cleanSlug);
+      if (oldSlug && oldSlug !== cleanSlug) {
         await supabase.from("posts").delete().eq("slug", oldSlug);
-      } catch {
-        // non-fatal
+        deleted.push(oldSlug);
       }
+      await setDeletedSlugs(deleted);
+    } catch {
+      // non-fatal
     }
 
-    // 2. Try writing local markdown file (wrapped in try/catch to gracefully ignore EROFS in serverless environments like Vercel)
+    // 2. Try writing local markdown file (ignored on Vercel EROFS)
     try {
       if (!fs.existsSync(BLOG_DIR)) {
         fs.mkdirSync(BLOG_DIR, { recursive: true });
@@ -194,7 +229,7 @@ ${(content || "").trim()}
       const filePath = path.join(BLOG_DIR, `${cleanSlug}.md`);
       fs.writeFileSync(filePath, fileContent, "utf-8");
     } catch {
-      // Serverless (Vercel) filesystem is read-only. Supabase has the post saved, so we safely ignore this!
+      // Ignore read-only error on Vercel
     }
 
     return NextResponse.json({ success: true, slug: cleanSlug }, { headers: NO_CACHE_HEADERS });
@@ -218,14 +253,17 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: "Slug is required" }, { status: 400, headers: NO_CACHE_HEADERS });
     }
 
-    // 1. Delete from Supabase FIRST
-    try {
-      await supabase.from("posts").delete().eq("slug", slug);
-    } catch (supaErr) {
-      console.error("Supabase delete error:", supaErr);
+    // 1. Delete from Supabase posts AND record slug in deleted_posts so bundled .md files never resurrect
+    const { error: delErr } = await supabase.from("posts").delete().eq("slug", slug);
+    if (delErr) {
+      return NextResponse.json({ error: `Supabase delete error: ${delErr.message}` }, { status: 500, headers: NO_CACHE_HEADERS });
     }
 
-    // 2. Try deleting local file (wrapped in try/catch to avoid EROFS error in serverless)
+    const deleted = await getDeletedSlugs();
+    deleted.push(slug);
+    await setDeletedSlugs(deleted);
+
+    // 2. Try deleting local file (ignored on Vercel EROFS)
     try {
       const mdPath = path.join(BLOG_DIR, `${slug}.md`);
       const mdxPath = path.join(BLOG_DIR, `${slug}.mdx`);

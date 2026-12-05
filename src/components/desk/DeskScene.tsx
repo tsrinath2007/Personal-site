@@ -5,6 +5,7 @@ import Image from "next/image";
 import { DESK_ITEMS, DeskItemData, DrawerOpenOptions, LaptopFolder } from "@/../content/desk";
 import { BlogPost } from "@/lib/blog";
 import { useSiteContent } from "@/lib/siteContent";
+import { supabase } from "@/lib/supabase";
 import { DeskHeader } from "./DeskHeader";
 import { DeskNote } from "./DeskNote";
 import { DeskDrawer } from "./DeskDrawer";
@@ -23,6 +24,50 @@ export function DeskScene({ blogPosts }: DeskSceneProps) {
   const [returnToElement, setReturnToElement] = useState<HTMLElement | null>(null);
 
   const [isSessionCharged, setIsSessionCharged] = useState<boolean>(false);
+  const [liveBlogPosts, setLiveBlogPosts] = useState<BlogPost[]>(blogPosts);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      supabase.from("posts").select("*").order("date", { ascending: false }),
+      supabase.from("site_content").select("data").eq("key", "deleted_posts").maybeSingle()
+    ]).then(([postsRes, deletedRes]) => {
+      if (!active) return;
+      const deletedSet =
+        !deletedRes.error && deletedRes.data && Array.isArray(deletedRes.data.data)
+          ? new Set(deletedRes.data.data.map(String))
+          : new Set<string>();
+
+      const map = new Map<string, BlogPost>();
+      for (const p of blogPosts) {
+        if (!deletedSet.has(p.slug)) map.set(p.slug, p);
+      }
+      if (!postsRes.error && postsRes.data) {
+        for (const row of postsRes.data) {
+          if (!deletedSet.has(row.slug)) {
+            map.set(row.slug, {
+              slug: row.slug,
+              title: row.title || row.slug,
+              summary: row.summary || "",
+              date: row.date || "",
+              draft: Boolean(row.draft),
+              spineColor: row.spine_color || row.spineColor || "var(--tan)",
+              relatedHackathon: row.related_hackathon || row.relatedHackathon || undefined,
+              content: (row.content || "").trim()
+            });
+          }
+        }
+      }
+      setLiveBlogPosts(
+        Array.from(map.values()).sort(
+          (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
+        )
+      );
+    });
+    return () => {
+      active = false;
+    };
+  }, [blogPosts]);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const scrollerRef = useRef<HTMLDivElement | null>(null);
@@ -478,7 +523,7 @@ export function DeskScene({ blogPosts }: DeskSceneProps) {
         onClose={handleCloseDrawer}
         onOpen={(target, opts) => handleOpenDrawer(target, opts)}
         returnTo={returnToElement}
-        blogPosts={blogPosts}
+        blogPosts={liveBlogPosts}
         isSessionCharged={isSessionCharged}
         onSessionChargedChange={setIsSessionCharged}
       />

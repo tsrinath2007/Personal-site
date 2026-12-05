@@ -1,5 +1,6 @@
 import fs from "fs";
 import path from "path";
+import { cache } from "react";
 import { supabase } from "@/lib/supabase";
 
 export interface BlogPost {
@@ -47,7 +48,7 @@ export function getLocalPosts(): BlogPost[] {
 
     const files = fs.readdirSync(BLOG_DIR).filter((file) => file.endsWith(".md") || file.endsWith(".mdx"));
 
-    const posts: BlogPost[] = files.map((file) => {
+    return files.map((file) => {
       const slug = file.replace(/\.(md|mdx)$/, "");
       const fullPath = path.join(BLOG_DIR, file);
       const fileContent = fs.readFileSync(fullPath, "utf-8");
@@ -64,8 +65,6 @@ export function getLocalPosts(): BlogPost[] {
         content
       };
     });
-
-    return posts;
   } catch {
     return [];
   }
@@ -97,53 +96,71 @@ export function getLocalPostBySlug(slug: string): BlogPost | null {
   }
 }
 
-export async function getAllPosts(): Promise<BlogPost[]> {
+export const getAllPosts = cache(async (): Promise<BlogPost[]> => {
   const localPosts = getLocalPosts();
   const postMap = new Map<string, BlogPost>();
+  let deletedSlugs = new Set<string>();
 
-  // Add local posts first
-  for (const post of localPosts) {
-    postMap.set(post.slug, post);
-  }
-
-  // Fetch from Supabase and merge (Supabase takes priority for edits)
   try {
-    const { data: supaPosts, error } = await supabase
-      .from("posts")
-      .select("*")
-      .order("date", { ascending: false });
+    const [postsRes, deletedRes] = await Promise.all([
+      supabase.from("posts").select("*").order("date", { ascending: false }),
+      supabase.from("site_content").select("data").eq("key", "deleted_posts").maybeSingle()
+    ]);
 
-    if (!error && supaPosts && supaPosts.length > 0) {
-      for (const p of supaPosts) {
-        postMap.set(p.slug, {
-          slug: p.slug,
-          title: p.title || p.slug,
-          summary: p.summary || "",
-          date: p.date || new Date().toISOString().split("T")[0],
-          draft: Boolean(p.draft),
-          spineColor: p.spine_color || p.spineColor || "var(--tan)",
-          relatedHackathon: p.related_hackathon || p.relatedHackathon || undefined,
-          content: (p.content || "").trim()
-        });
+    if (!deletedRes.error && deletedRes.data && Array.isArray(deletedRes.data.data)) {
+      deletedSlugs = new Set(deletedRes.data.data.map(String));
+    }
+
+    for (const post of localPosts) {
+      if (!deletedSlugs.has(post.slug)) {
+        postMap.set(post.slug, post);
+      }
+    }
+
+    if (!postsRes.error && postsRes.data) {
+      for (const p of postsRes.data) {
+        if (!deletedSlugs.has(p.slug)) {
+          postMap.set(p.slug, {
+            slug: p.slug,
+            title: p.title || p.slug,
+            summary: p.summary || "",
+            date: p.date || new Date().toISOString().split("T")[0],
+            draft: Boolean(p.draft),
+            spineColor: p.spine_color || p.spineColor || "var(--tan)",
+            relatedHackathon: p.related_hackathon || p.relatedHackathon || undefined,
+            content: (p.content || "").trim()
+          });
+        }
       }
     }
   } catch {
-    // If Supabase fetch fails, rely on local posts
+    for (const post of localPosts) {
+      postMap.set(post.slug, post);
+    }
   }
 
   const posts = Array.from(postMap.values());
   return posts.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-}
+});
 
-export async function getPostBySlug(slug: string): Promise<BlogPost | null> {
+export const getPostBySlug = cache(async (slug: string): Promise<BlogPost | null> => {
   try {
-    const { data: supaPost, error } = await supabase
-      .from("posts")
-      .select("*")
-      .eq("slug", slug)
-      .maybeSingle();
+    const [postRes, deletedRes] = await Promise.all([
+      supabase.from("posts").select("*").eq("slug", slug).maybeSingle(),
+      supabase.from("site_content").select("data").eq("key", "deleted_posts").maybeSingle()
+    ]);
 
-    if (!error && supaPost) {
+    const deletedSlugs =
+      !deletedRes.error && deletedRes.data && Array.isArray(deletedRes.data.data)
+        ? new Set(deletedRes.data.data.map(String))
+        : new Set<string>();
+
+    if (deletedSlugs.has(slug)) {
+      return null;
+    }
+
+    if (!postRes.error && postRes.data) {
+      const supaPost = postRes.data;
       return {
         slug: supaPost.slug,
         title: supaPost.title || supaPost.slug,
@@ -160,4 +177,4 @@ export async function getPostBySlug(slug: string): Promise<BlogPost | null> {
   }
 
   return getLocalPostBySlug(slug);
-}
+});

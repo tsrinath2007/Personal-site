@@ -9,15 +9,40 @@ export function PhotosDrawer() {
   const [photoList, setPhotoList] = useState<PhotoItem[]>(staticPhotos);
 
   useEffect(() => {
-    supabase
-      .from("photos")
-      .select("*")
-      .order("created_at", { ascending: true })
-      .then(({ data, error }) => {
-        if (!error && data && data.length > 0) {
-          setPhotoList(data as PhotoItem[]);
+    let active = true;
+
+    Promise.all([
+      supabase.from("photos").select("*").order("created_at", { ascending: true }),
+      supabase.from("site_content").select("data").eq("key", "deleted_photos").maybeSingle()
+    ]).then(([photosRes, deletedRes]) => {
+      if (!active) return;
+
+      const deletedSet =
+        !deletedRes.error && deletedRes.data && Array.isArray(deletedRes.data.data)
+          ? new Set(deletedRes.data.data.map(String))
+          : new Set<string>();
+
+      const map = new Map<string, PhotoItem>();
+      for (const p of staticPhotos) {
+        if (!deletedSet.has(p.id)) {
+          map.set(p.id, p);
         }
-      });
+      }
+
+      if (!photosRes.error && photosRes.data) {
+        for (const row of photosRes.data as PhotoItem[]) {
+          if (!deletedSet.has(row.id)) {
+            map.set(row.id, row);
+          }
+        }
+      }
+
+      setPhotoList(Array.from(map.values()));
+    });
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   return (
@@ -71,7 +96,7 @@ export function PhotosDrawer() {
           );
         })}
       </div>
-      <p className="k">Photos from outside the code. Add pictures in content/photos.ts.</p>
+      <p className="k">Polaroid snapshots from my desk and gallery.</p>
     </>
   );
 }

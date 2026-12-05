@@ -57,6 +57,10 @@ export function DeskDrawer({
         }
       }
     }
+
+    return () => {
+      document.body.classList.remove("lock");
+    };
   }, [isOpen, returnTo]);
 
   const handleDialogClose = () => {

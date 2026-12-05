@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { Metadata } from "next";
 import { getAllPosts, getPostBySlug } from "@/lib/blog";
 import { hackathons } from "@/../content/hackathons";
+import { MarkdownArticle } from "@/components/desk/MarkdownArticle";
 
 interface BlogPostPageProps {
   params: Promise<{
@@ -11,6 +12,7 @@ interface BlogPostPageProps {
   }>;
 }
 
+export const dynamic = "force-dynamic";
 export const dynamicParams = true;
 export const revalidate = 0;
 
@@ -37,68 +39,6 @@ export async function generateMetadata({ params }: BlogPostPageProps): Promise<M
   };
 }
 
-export const dynamic = "force-dynamic";
-
-function renderInlineMarkdown(text: string) {
-  // Parse **bold**, *italic*, `code`, and [link](url)
-  const tokens: React.ReactNode[] = [];
-  const regex = /(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|\[[^\]]+\]\([^)]+\))/g;
-  let lastIdx = 0;
-  let match: RegExpExecArray | null;
-  let key = 0;
-
-  while ((match = regex.exec(text)) !== null) {
-    if (match.index > lastIdx) {
-      tokens.push(text.slice(lastIdx, match.index));
-    }
-    const token = match[0];
-    if (token.startsWith("**") && token.endsWith("**")) {
-      tokens.push(<strong key={key++}>{token.slice(2, -2)}</strong>);
-    } else if (token.startsWith("*") && token.endsWith("*")) {
-      tokens.push(<em key={key++}>{token.slice(1, -1)}</em>);
-    } else if (token.startsWith("`") && token.endsWith("`")) {
-      tokens.push(
-        <code
-          key={key++}
-          style={{
-            background: "rgba(0,0,0,0.06)",
-            padding: "2px 6px",
-            borderRadius: 4,
-            fontSize: "0.9em",
-            fontFamily: "var(--mono)"
-          }}
-        >
-          {token.slice(1, -1)}
-        </code>
-      );
-    } else if (token.startsWith("[")) {
-      const m = token.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
-      if (m) {
-        tokens.push(
-          <a
-            key={key++}
-            href={m[2]}
-            target="_blank"
-            rel="noopener noreferrer"
-            style={{ color: "var(--accent, #e05252)", textDecoration: "underline" }}
-          >
-            {m[1]}
-          </a>
-        );
-      } else {
-        tokens.push(token);
-      }
-    }
-    lastIdx = regex.lastIndex;
-  }
-
-  if (lastIdx < text.length) {
-    tokens.push(text.slice(lastIdx));
-  }
-
-  return tokens.length > 0 ? tokens : text;
-}
-
 export default async function BlogPostPage({ params }: BlogPostPageProps) {
   const { slug } = await params;
   const post = await getPostBySlug(slug);
@@ -106,9 +46,6 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
   if (!post) {
     notFound();
   }
-
-  // Simple clean markdown rendering for lines
-  const lines = post.content.trim().split(/\r?\n/);
 
   return (
     <div style={{ minHeight: "100vh", background: "var(--wall, #f0e8e1)", color: "var(--ink)" }}>
@@ -221,86 +158,9 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
           )}
         </div>
 
-        <article
-          style={{
-            borderTop: "1px solid var(--line)",
-            paddingTop: 28,
-            display: "grid",
-            gap: 16,
-            fontSize: "1.125rem",
-            lineHeight: 1.7
-          }}
-        >
-          {lines.map((line, idx) => {
-            const trimmed = line.trim();
-            if (!trimmed) return null;
-            if (trimmed.startsWith("# ")) {
-              return null; // Already rendered in header
-            }
-            const imgMatch = trimmed.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
-            if (imgMatch) {
-              return (
-                <figure key={idx} style={{ margin: "12px 0" }}>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={imgMatch[2]}
-                    alt={imgMatch[1] || "Blog image"}
-                    style={{
-                      width: "100%",
-                      maxHeight: 520,
-                      objectFit: "cover",
-                      borderRadius: 10,
-                      border: "1px solid var(--line)"
-                    }}
-                  />
-                  {imgMatch[1] && (
-                    <figcaption style={{ fontSize: "0.85rem", color: "var(--ink-2)", marginTop: 6, textAlign: "center" }}>
-                      {imgMatch[1]}
-                    </figcaption>
-                  )}
-                </figure>
-              );
-            }
-            if (trimmed.startsWith("### ")) {
-              return (
-                <h3 key={idx} style={{ fontSize: "1.3rem", marginTop: 14 }}>
-                  {renderInlineMarkdown(trimmed.replace(/^###\s+/, ""))}
-                </h3>
-              );
-            }
-            if (trimmed.startsWith("## ")) {
-              return (
-                <h2 key={idx} style={{ fontSize: "1.6rem", marginTop: 20 }}>
-                  {renderInlineMarkdown(trimmed.replace(/^##\s+/, ""))}
-                </h2>
-              );
-            }
-            if (trimmed.startsWith("> ")) {
-              return (
-                <blockquote
-                  key={idx}
-                  style={{
-                    margin: "8px 0",
-                    paddingLeft: 16,
-                    borderLeft: "3px solid var(--accent, #e05252)",
-                    color: "var(--ink-2)",
-                    fontStyle: "italic"
-                  }}
-                >
-                  {renderInlineMarkdown(trimmed.replace(/^>\s+/, ""))}
-                </blockquote>
-              );
-            }
-            if (trimmed.startsWith("- ") || trimmed.startsWith("* ")) {
-              return (
-                <li key={idx} style={{ marginLeft: 20 }}>
-                  {renderInlineMarkdown(trimmed.slice(2))}
-                </li>
-              );
-            }
-            return <p key={idx}>{renderInlineMarkdown(trimmed)}</p>;
-          })}
-        </article>
+        <div style={{ borderTop: "1px solid var(--line)", paddingTop: 28 }}>
+          <MarkdownArticle content={post.content} />
+        </div>
       </main>
     </div>
   );
